@@ -1,0 +1,42 @@
+# Manual deployment of an image that CI has already built, scanned and pushed.
+# Copy the digest (sha256:...) from the "Container image" summary of the CI run.
+#
+# Needs a GitHub environment per target ("development", "production"), each with a KUBECONFIG_B64 secret,
+# and the Kubernetes secret described in docs/RUNBOOK.md.
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        options: [development, production]
+        required: true
+      image-repository:
+        description: For example docker.io/<user>/fraud-detection-api
+        type: string
+        required: true
+      image-digest:
+        description: sha256:...
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  deploy:
+    permissions:
+      contents: read
+      id-token: write
+    uses: ashokjung/github-actions-platform/.github/workflows/deploy-helm.yml@v1
+    with:
+      environment: ${{ inputs.environment }}
+      chart: deploy/helm/fraud-detection-api
+      values-files: ${{ inputs.environment == 'production' && 'deploy/helm/fraud-detection-api/values-prod.yaml' || '' }}
+      release-name: fraud
+      namespace: fraud-${{ inputs.environment }}
+      image-repository: ${{ inputs.image-repository }}
+      image-digest: ${{ inputs.image-digest }}
+      timeout: 10m
+    secrets:
+      KUBECONFIG_B64: ${{ secrets.KUBECONFIG_B64 }}

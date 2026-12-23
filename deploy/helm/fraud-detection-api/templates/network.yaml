@@ -1,0 +1,76 @@
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "fraud.fullname" . }}
+  labels:
+    {{- include "fraud.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "fraud.selector" . | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports:
+        - port: 8000
+        - port: 9100
+  egress:
+    - ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+        {{- range .Values.networkPolicy.egressPorts }}
+        - port: {{ . }}
+        {{- end }}
+{{- end }}
+{{- if .Values.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "fraud.fullname" . }}
+  labels:
+    {{- include "fraud.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- if .Values.ingress.tlsSecret }}
+  tls:
+    - hosts: [{{ .Values.ingress.host | quote }}]
+      secretName: {{ .Values.ingress.tlsSecret }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.ingress.host | quote }}
+      http:
+        paths:
+          # Only the API. /metrics and /health stay inside the cluster.
+          - path: /api/
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "fraud.fullname" . }}-api
+                port:
+                  name: http
+{{- end }}
+{{- if .Values.podMonitor.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ include "fraud.fullname" . }}
+  labels:
+    {{- include "fraud.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "fraud.selector" . | nindent 6 }}
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics
+    - port: metrics
+      path: /metrics
+{{- end }}

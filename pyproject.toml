@@ -1,0 +1,61 @@
+[project]
+name = "fraud-detection-api"
+version = "1.0.0"
+description = "Real-time fraud detection: deterministic rules, risk scoring, case management and optional ML"
+requires-python = ">=3.12"
+# Dependencies are listed in requirements*.in and pinned in requirements*.txt.
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["migrations/versions"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "S", "C4", "SIM", "RUF", "ASYNC"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S603", "S608"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+exclude = ["^migrations/versions/", "^build/"]
+
+[[tool.mypy.overrides]]
+module = ["celery.*", "kombu.*", "skops.*", "sklearn.*", "testcontainers.*", "asyncpg.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "tests.*"
+disallow_untyped_defs = false
+disallow_untyped_calls = false
+disallow_incomplete_defs = false
+
+[[tool.mypy.overrides]]
+module = "app.workers.*"  # Celery and kombu ship without usable type information
+disallow_untyped_decorators = false
+disallow_untyped_calls = false
+implicit_reexport = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "--strict-markers --strict-config"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = ["integration: needs PostgreSQL, Redis and RabbitMQ (Testcontainers, or the TEST_* variables)"]
+
+[tool.coverage.run]
+# Not ["app", "ml"]: reports would then hold paths without the folder, and SonarQube could not tell files apart.
+source = ["."]
+omit = ["tests/*", "migrations/*", "scripts/*", ".venv/*"]
+branch = true
+concurrency = ["greenlet", "thread"]
+
+[tool.coverage.report]
+exclude_also = ["if TYPE_CHECKING:", "\\.\\.\\.$", "if __name__ == .__main__.:"]
+
+[tool.bandit]
+exclude_dirs = ["tests", ".venv"]

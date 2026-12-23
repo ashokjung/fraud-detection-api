@@ -1,0 +1,98 @@
+{{- range $name, $worker := .Values.workers }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "fraud.fullname" $ }}-worker-{{ $name }}
+  labels:
+    {{- include "fraud.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: worker-{{ $name }}
+spec:
+  replicas: {{ $worker.replicas }}
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      {{- include "fraud.selector" $ | nindent 6 }}
+      app.kubernetes.io/component: worker-{{ $name }}
+  template:
+    metadata:
+      labels:
+        {{- include "fraud.selector" $ | nindent 8 }}
+        app.kubernetes.io/component: worker-{{ $name }}
+    spec:
+      {{- include "fraud.podSpec" $ | nindent 6 }}
+      # Longer than the hard task limit of 150 seconds, so a running chunk can finish.
+      terminationGracePeriodSeconds: 180
+      containers:
+        - name: worker
+          {{- include "fraud.container" $ | nindent 10 }}
+          command:
+            - celery
+            - -A
+            - app.workers.celery_app
+            - worker
+            - --queues={{ $worker.queue }}
+            - --concurrency={{ $worker.concurrency }}
+            - --hostname={{ $name }}@%h
+          env:
+            {{- include "fraud.env" $ | nindent 12 }}
+            - name: PROMETHEUS_MULTIPROC_DIR
+              value: /metrics
+          ports:
+            - name: metrics
+              containerPort: 9100
+          startupProbe:
+            tcpSocket: { port: metrics }
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            tcpSocket: { port: metrics }
+            periodSeconds: 20
+          resources:
+            {{- toYaml $worker.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "fraud.mounts" $ | nindent 12 }}
+            - name: metrics
+              mountPath: /metrics
+      volumes:
+        {{- include "fraud.volumes" $ | nindent 8 }}
+        - name: metrics
+          emptyDir: {}
+{{- end }}
+---
+# Exactly one scheduler. "Recreate" makes sure that two never overlap during a rollout.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "fraud.fullname" . }}-beat
+  labels:
+    {{- include "fraud.labels" . | nindent 4 }}
+    app.kubernetes.io/component: beat
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "fraud.selector" . | nindent 6 }}
+      app.kubernetes.io/component: beat
+  template:
+    metadata:
+      labels:
+        {{- include "fraud.selector" . | nindent 8 }}
+        app.kubernetes.io/component: beat
+    spec:
+      {{- include "fraud.podSpec" . | nindent 6 }}
+      containers:
+        - name: beat
+          {{- include "fraud.container" . | nindent 10 }}
+          command: [celery, -A, app.workers.celery_app, beat, --schedule=/tmp/beat-schedule, --pidfile=]
+          env:
+            {{- include "fraud.env" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.beat.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "fraud.mounts" . | nindent 12 }}
+      volumes:
+        {{- include "fraud.volumes" . | nindent 8 }}

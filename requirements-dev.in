@@ -1,0 +1,11 @@
+-r requirements.txt
+-r requirements-ml.txt
+httpx
+pytest
+pytest-asyncio
+pytest-cov
+testcontainers[postgres,rabbitmq,redis]
+ruff==0.17.8
+mypy==2.5.0
+bandit
+pip-audit

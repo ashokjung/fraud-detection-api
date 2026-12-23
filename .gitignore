@@ -1,0 +1,17 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.coverage
+.coverage.*
+.scannerwork/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+reports/
+dist/
+celerybeat-schedule*
+# Model artifacts and training data belong in object storage, not in git.
+models/*
+!models/.gitkeep
+*.csv

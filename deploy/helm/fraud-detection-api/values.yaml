@@ -1,0 +1,85 @@
+image:
+  repository: docker.io/your-dockerhub-user/fraud-detection-api
+  # Set by the deploy workflow. A digest never changes, a tag can.
+  digest: ""
+  # Only used without a digest. Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Kubernetes Secret with FRAUD_DATABASE_URL, FRAUD_REDIS_URL, FRAUD_BROKER_URL, FRAUD_JWT_KEY and FRAUD_PII_KEY.
+# It has to exist before the first install. See docs/RUNBOOK.md.
+existingSecret: fraud-detection-api
+
+# Non-secret settings. app/config.py lists all of them.
+config:
+  FRAUD_ENVIRONMENT: production
+  FRAUD_LOG_LEVEL: INFO
+  FRAUD_ML_MODE: "off"
+  FRAUD_ML_BACKEND: none
+  # Addresses whose X-Forwarded-For header is believed. Set this to your ingress controller's pod network, or every
+  # caller shares one address in the login rate limit.
+  FORWARDED_ALLOW_IPS: 127.0.0.1
+
+# Optional volume with model artifacts, mounted read-only at /models.
+# Set FRAUD_ML_MODEL_DIR=/models, FRAUD_ML_BACKEND=sklearn and FRAUD_ML_MODEL_VERSION together with it.
+modelVolume: {}
+#  persistentVolumeClaim:
+#    claimName: fraud-models
+
+api:
+  replicas: 2
+  resources:
+    requests: { cpu: 250m, memory: 256Mi, ephemeral-storage: 128Mi }
+    limits: { memory: 512Mi, ephemeral-storage: 1Gi }
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+
+workers:
+  default:
+    replicas: 2
+    concurrency: 2
+    queue: fraud.default
+    resources:
+      requests: { cpu: 100m, memory: 384Mi, ephemeral-storage: 128Mi }
+      limits: { memory: 768Mi, ephemeral-storage: 1Gi }
+  bulk:
+    replicas: 1
+    concurrency: 4
+    queue: fraud.bulk
+    resources:
+      requests: { cpu: 500m, memory: 512Mi, ephemeral-storage: 128Mi }
+      limits: { memory: 1Gi, ephemeral-storage: 1Gi }
+
+beat:
+  resources:
+    requests: { cpu: 20m, memory: 128Mi, ephemeral-storage: 64Mi }
+    limits: { memory: 256Mi, ephemeral-storage: 512Mi }
+
+migration:
+  resources:
+    requests: { cpu: 50m, memory: 128Mi, ephemeral-storage: 64Mi }
+    limits: { memory: 256Mi, ephemeral-storage: 512Mi }
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: fraud.example.com
+  tlsSecret: ""
+
+networkPolicy:
+  enabled: true
+  # Ports the pods may connect to: PostgreSQL, Redis, RabbitMQ (plain and TLS), OTLP.
+  egressPorts: [5432, 6379, 5671, 5672, 4318]
+
+# Needs the Prometheus Operator.
+podMonitor:
+  enabled: false

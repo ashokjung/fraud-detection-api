@@ -1,0 +1,9 @@
+# Allow-list: anything new stays out of the image until it is added here.
+*
+!requirements.txt
+!requirements-ml.txt
+!alembic.ini
+!migrations
+!app
+**/__pycache__
+**/*.pyc

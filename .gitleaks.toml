@@ -1,0 +1,9 @@
+title = "fraud-detection-api"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Obvious placeholders: test keys and local development values"
+regexTarget = "line"
+regexes = ['''unit-test-(signing|pseudonym)-key''', '''replace-me-replace-me''', '''another-key-that-is-long-enough''']

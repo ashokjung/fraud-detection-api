@@ -1,0 +1,112 @@
+# Local development only: the passwords are public and nothing is encrypted.
+#   cp .env.example .env
+#   docker compose up --build --wait
+#   docker compose --profile observability up --build --wait     (adds Prometheus and Grafana)
+# If a host port is taken, set HOST_PORT_* in .env (see .env.example).
+name: fraud-detection
+
+x-app: &app
+  build: .
+  image: fraud-detection-api:local
+  env_file: .env
+  environment: &app-env
+    FRAUD_DATABASE_URL: postgresql+asyncpg://fraud:fraud@postgres:5432/fraud
+    FRAUD_REDIS_URL: redis://redis:6379/0
+    FRAUD_BROKER_URL: amqp://fraud:fraud@rabbitmq:5672//
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-worker: &worker
+  <<: *app
+  environment:
+    <<: *app-env
+    PROMETHEUS_MULTIPROC_DIR: /tmp
+  healthcheck:
+    test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:9100', timeout=2)"]
+    interval: 10s
+    start_period: 20s
+  depends_on: &ready
+    migrate: { condition: service_completed_successfully }
+    redis: { condition: service_healthy }
+    rabbitmq: { condition: service_healthy }
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment: { POSTGRES_USER: fraud, POSTGRES_PASSWORD: fraud, POSTGRES_DB: fraud }
+    ports: ["127.0.0.1:${HOST_PORT_POSTGRES:-5432}:5432"]
+    volumes: ["postgres-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: [CMD, pg_isready, -U, fraud, -d, fraud]
+      interval: 3s
+      retries: 20
+
+  redis:
+    image: redis:8-alpine
+    command: [redis-server, --save, "", --maxmemory, 128mb, --maxmemory-policy, volatile-ttl]
+    ports: ["127.0.0.1:${HOST_PORT_REDIS:-6379}:6379"]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 3s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    hostname: rabbitmq
+    environment: { RABBITMQ_DEFAULT_USER: fraud, RABBITMQ_DEFAULT_PASS: fraud }
+    ports: ["127.0.0.1:${HOST_PORT_RABBITMQ:-5672}:5672", "127.0.0.1:${HOST_PORT_RABBITMQ_UI:-15672}:15672"]
+    volumes: ["rabbitmq-data:/var/lib/rabbitmq"]
+    healthcheck:
+      test: [CMD, rabbitmq-diagnostics, -q, check_port_connectivity]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+
+  migrate:
+    <<: *app
+    command: [alembic, upgrade, head]
+    healthcheck: { disable: true }
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *app
+    ports: ["127.0.0.1:${HOST_PORT_API:-8000}:8000"]
+    depends_on: *ready
+
+  worker-default:
+    <<: *worker
+    command: [celery, -A, app.workers.celery_app, worker, --queues=fraud.default, --concurrency=2, --hostname=default@%h]
+
+  worker-bulk:
+    <<: *worker
+    command: [celery, -A, app.workers.celery_app, worker, --queues=fraud.bulk, --concurrency=2, --hostname=bulk@%h]
+
+  beat:
+    <<: *app
+    command: [celery, -A, app.workers.celery_app, beat, --schedule=/tmp/beat-schedule, --pidfile=]
+    healthcheck: { disable: true }
+    depends_on: *ready
+
+  prometheus:
+    image: prom/prometheus:latest
+    profiles: [observability]
+    ports: ["127.0.0.1:${HOST_PORT_PROMETHEUS:-9090}:9090"]
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+
+  grafana:
+    image: grafana/grafana:latest
+    profiles: [observability]
+    ports: ["127.0.0.1:${HOST_PORT_GRAFANA:-3000}:3000"]
+    environment: { GF_AUTH_ANONYMOUS_ENABLED: "true", GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer }
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+volumes:
+  postgres-data:
+  rabbitmq-data:

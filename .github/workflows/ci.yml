@@ -1,0 +1,86 @@
+# Test, scan and publish the Docker image, using the reusable workflows of
+# https://github.com/ashokjung/github-actions-platform
+#
+#   pull request        tests + scans, image built, scanned and pushed as pr-<number>
+#   push to main        ... pushed as main, latest and sha-<commit>
+#   tag v1.2.3          ... pushed as 1.2.3 and 1.2
+#
+# Needs two repository secrets: DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a Read & Write access token).
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Ruff, format check, mypy, pytest with coverage gate, Gitleaks, Semgrep, Trivy, CodeQL (public repositories), SBOM.
+  # The integration tests start PostgreSQL, Redis and RabbitMQ with Testcontainers on the runner's own Docker.
+  ci:
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    uses: ashokjung/github-actions-platform/.github/workflows/python-ci.yml@v1
+    with:
+      python-version: "3.12"
+      package-manager: pip
+      requirements-files: requirements-dev.txt
+      coverage-source: app
+      coverage-threshold: 85
+
+  # Checks the platform does not include: Bandit, a second dependency audit, and the Helm chart.
+  extra-checks:
+    name: Bandit, pip-audit, Helm
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: python -m pip install -r requirements-dev.txt
+      - run: make security
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.3
+      - name: Lint and render the chart
+        run: |
+          chart=deploy/helm/fraud-detection-api
+          helm lint --strict "$chart"
+          helm lint --strict "$chart" -f "$chart/values-prod.yaml"
+          helm template fraud "$chart" -f "$chart/values-prod.yaml" > /dev/null
+
+  # Build with Buildx, scan with Trivy, and only then push to Docker Hub, with SBOM and provenance.
+  image:
+    needs: [ci, extra-checks]
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+      security-events: write
+    uses: ashokjung/github-actions-platform/.github/workflows/docker-build.yml@v1
+    with:
+      registry: dockerhub
+      context: .
+      tag-latest: true
+      # Include scikit-learn in the image (much larger; needed for FRAUD_ML_BACKEND=sklearn):
+      # build-args: INSTALL_ML=true
+    secrets:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}

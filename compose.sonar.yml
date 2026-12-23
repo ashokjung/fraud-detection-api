@@ -1,0 +1,23 @@
+# Local SonarQube for `make sonar`. Reachable from this machine only.
+name: fraud-detection-sonar
+
+services:
+  sonarqube:
+    image: sonarqube:community
+    environment: { SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true" }
+    ports: ["127.0.0.1:${SONAR_PORT:-9001}:9000"]
+    volumes: ["data:/opt/sonarqube/data", "extensions:/opt/sonarqube/extensions"]
+    mem_limit: 3g
+
+  scanner:
+    image: sonarsource/sonar-scanner-cli:latest
+    profiles: [scan]
+    environment: { SONAR_HOST_URL: "http://sonarqube:9000", SONAR_TOKEN: "${SONAR_TOKEN:-}" }
+    # Same path as on the host, because the coverage report holds absolute paths.
+    working_dir: ${PWD}
+    volumes: ["${PWD}:${PWD}"]
+    mem_limit: 2g
+
+volumes:
+  data:
+  extensions:

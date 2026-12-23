@@ -1,0 +1,33 @@
+# The thresholds are starting points. Adjust them once you know your normal traffic.
+groups:
+  - name: fraud-detection
+    rules:
+      - alert: FraudApiErrors
+        expr: sum(rate(fraud_http_requests_total{status=~"5.."}[5m])) / sum(rate(fraud_http_requests_total[5m])) > 0.01
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: "More than 1% of API requests fail", runbook: "docs/RUNBOOK.md#api-errors" }
+      - alert: FraudIngestSlow
+        expr: histogram_quantile(0.95, sum by (le) (rate(fraud_http_request_duration_seconds_bucket{route="/api/v1/transactions"}[5m]))) > 0.15
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "Ingest p95 is above 150 ms", runbook: "docs/RUNBOOK.md#slow-scoring" }
+      - alert: FraudOutboxStuck
+        expr: max(fraud_outbox_pending) > 500 or absent(fraud_outbox_pending)
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: "Alerts and batches are not reaching the queue", runbook: "docs/RUNBOOK.md#outbox-is-growing" }
+      - alert: FraudTasksDeadLettered
+        expr: sum(increase(fraud_tasks_total{outcome="dead_lettered"}[15m])) > 0
+        labels: { severity: warning }
+        annotations: { summary: "Tasks ended in the dead-letter queue", runbook: "docs/RUNBOOK.md#dead-lettered-tasks" }
+      - alert: FraudRulesFailing
+        expr: sum(rate(fraud_rule_failures_total[5m])) > 0
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: "Rules raise errors or run out of time", runbook: "docs/RUNBOOK.md#rules-are-failing" }
+      - alert: FraudModelDrift
+        expr: max(fraud_ml_score_psi) > 0.25
+        for: 1h
+        labels: { severity: warning }
+        annotations: { summary: "Model scores have shifted", runbook: "docs/RUNBOOK.md#model-drift" }

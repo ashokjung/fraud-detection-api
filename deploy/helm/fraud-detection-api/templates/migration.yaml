@@ -1,0 +1,34 @@
+# Runs before every install and upgrade. If it fails, the new version is not rolled out.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "fraud.fullname" . }}-migrate
+  labels:
+    {{- include "fraud.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 480
+  template:
+    metadata:
+      labels:
+        {{- include "fraud.selector" . | nindent 8 }}
+        app.kubernetes.io/component: migrate
+    spec:
+      {{- include "fraud.podSpec" . | nindent 6 }}
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          {{- include "fraud.container" . | nindent 10 }}
+          command: [alembic, upgrade, head]
+          env:
+            {{- include "fraud.env" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.migration.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "fraud.mounts" . | nindent 12 }}
+      volumes:
+        {{- include "fraud.volumes" . | nindent 8 }}
