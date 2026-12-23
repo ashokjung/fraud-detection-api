@@ -1,7 +1,7 @@
 # One image for the API, the workers, the scheduler and the migrations: only the command differs.
 # For reproducible production builds, pin the base image by digest:
 #   docker buildx imagetools inspect python:3.12-slim
-FROM python:3.12-slim AS base
+FROM python:3.15-slim AS base
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 
 FROM base AS deps
