@@ -78,6 +78,7 @@ jobs:
     with:
       registry: dockerhub
       context: .
+      platforms: linux/amd64,linux/arm64   # add this line for multi-arch builds
       tag-latest: true
       # Include scikit-learn in the image (much larger; needed for FRAUD_ML_BACKEND=sklearn):
       # build-args: INSTALL_ML=true
